@@ -1,2 +1,4 @@
 secrets.h
 echo "secrets.h" >> .gitignore
+.lck 
+*.lck
