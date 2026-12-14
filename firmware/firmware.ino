@@ -1,213 +1,186 @@
 #include <Arduino.h>
 #include <Wire.h>
-#include <bsec2.h>
+#include <Adafruit_BME680.h>
 
-
-// #include "bsec_selectivity.h" // IMPORTANT !!!!       FILE FOR BME MEASUREMENTS/ CALIBRATED READINGS 
-// ---  
-
-
-
-// Pin definitions (ESP32-S3-Zero safe GPIOs)
-const int BUTTON_PIN = 4;
-const int FAN_PIN    = 5;
 const int SDA_PIN    = 8;
 const int SCL_PIN    = 9;
+const int BUTTON_PIN = 11; // Change to 4 if your button is on GP4
 
-// Measurement timing (milliseconds)
-const unsigned long T_15S = 15000;
-const unsigned long T_30S = 30000;
-const unsigned long T_60S = 60000;
+// =========================================================================
+// CALIBRATION THRESHOLDS (Adjust after testing your 3 demo books)
+// vocRatio = empty-chamber baseline / book gas resistance
+// 1.00 = identical to empty box; higher number = stronger smell
+// =========================================================================
+const float THRESH_NEW_MAX   = 1.15f; // Below this -> BRAND NEW / MODERN
+const float THRESH_RETRO_MAX = 1.45f; // Between NEW and RETRO -> RETRO / DATED
+                                      // Above RETRO -> ANCIENT / MUSTY
 
-Bsec2 envSensor;
+Adafruit_BME680 bme(&Wire);
+float baseGas = 0.0f; // Empty-chamber baseline in Ohms
 
-// State machine
-enum State { IDLE, MEASURING };
-State currentState = IDLE;
+bool readGas(float &gasOhms) {
+  bme.setGasHeater(320, 150); // Proven setting from burn-in
+  if (!bme.performReading()) {
+    Serial.println("  [Debug] performReading() returned false");
+    return false;
+  }
+  gasOhms = bme.gas_resistance;
+  if (gasOhms <= 0.0f) {
+    Serial.println("  [Debug] gas_resistance is 0 (heater warming up)");
+    return false;
+  }
+  return true;
+}
 
-unsigned long startTime = 0;
-bool reported15 = false;
-bool reported30 = false;
-bool reported60 = false;
+bool calibrateBaseline() {
+  Serial.println("\nZeroing empty chamber baseline (~10 seconds)...");
+  float sum = 0.0f;
+  int count = 0;
 
-// Accumulators for time-weighted accuracy
-float mustyProbSum   = 0.0f;
-float freshProbSum   = 0.0f;
-float ambientProbSum = 0.0f;
-float gasResSum      = 0.0f;
-int   sampleCount    = 0;
-float baselineGasRes = 0.0f;
+  // Discard first 2 readings while hotplate stabilizes
+  float g = 0.0f;
+  for (int i = 0; i < 2; i++) {
+    readGas(g);
+    delay(500);
+  }
 
-// Callback triggered every time the BME688 completes a heater step/sweep
-void newDataCallback(const bme68xData data, const bsecOutputs outputs, Bsec2 bsec) {
-  if (!outputs.nOutputs) return;
-
-  float mustyProb   = 0.0f;
-  float freshProb   = 0.0f;
-  float ambientProb = 0.0f;
-  float gasRes      = 0.0f;
-  float iaq         = 0.0f;
-
-  for (uint8_t i = 0; i < outputs.nOutputs; i++) {
-    const bsecData &out = outputs.output[i];
-    switch (out.sensor_id) {
-      case BSEC_OUTPUT_GAS_ESTIMATE_1: // Class 1 from AI-Studio (e.g., Musty Old Book)
-        mustyProb = out.signal;
-        break;
-      case BSEC_OUTPUT_GAS_ESTIMATE_2: // Class 2 from AI-Studio (e.g., Fresh Ink/Paper)
-        freshProb = out.signal;
-        break;
-      case BSEC_OUTPUT_GAS_ESTIMATE_3: // Class 3 from AI-Studio (e.g., Room Air)
-        ambientProb = out.signal;
-        break;
-      case BSEC_OUTPUT_RAW_GAS:
-        gasRes = out.signal;
-        break;
-      case BSEC_OUTPUT_IAQ:
-        iaq = out.signal;
-        break;
+  for (int i = 0; i < 6; i++) {
+    if (readGas(g)) {
+      sum += g;
+      count++;
+      Serial.printf("  Baseline %d/6 | Gas: %.2f kOhms\n", i + 1, g / 1000.0f);
     }
+    delay(800);
   }
 
-  // Track ambient baseline continuously while idle
-  if (currentState == IDLE && gasRes > 0) {
-    baselineGasRes = (baselineGasRes == 0.0f) ? gasRes : (0.9f * baselineGasRes + 0.1f * gasRes);
+  if (count == 0) {
+    Serial.println("ERROR: Baseline failed (0 valid readings). Send 'z' + Enter to retry.");
+    return false;
+  }
+
+  baseGas = sum / count;
+  Serial.printf("Baseline locked! Empty chamber: %.2f kOhms\n", baseGas / 1000.0f);
+  return true;
+}
+
+const char* classifyBook(float vocRatio) {
+  if (vocRatio < THRESH_NEW_MAX)   return "BRAND NEW / MODERN";
+  if (vocRatio < THRESH_RETRO_MAX) return "RETRO / DATED";
+  return "ANCIENT / MUSTY";
+}
+
+void printStage(const char* label, int confidencePct, float avgGas) {
+  float vocRatio = (avgGas > 0.0f) ? (baseGas / avgGas) : 1.0f;
+  float score10  = constrain(((vocRatio - 1.0f) / 0.8f) * 9.0f + 1.0f, 1.0f, 10.0f);
+
+  Serial.println("==================================================");
+  Serial.printf("STAGE : %s (Confidence: %d%%)\n", label, confidencePct);
+  Serial.printf("RESULT: %s  |  Score: %.1f / 10.0\n", classifyBook(vocRatio), score10);
+  Serial.printf("DATA  : vocRatio=%.2f | Avg=%.2f kOhms (Base=%.2f kOhms)\n",
+                vocRatio, avgGas / 1000.0f, baseGas / 1000.0f);
+  Serial.println("==================================================");
+}
+
+void runBookScan() {
+  if (baseGas <= 0.0f) {
+    Serial.println("Cannot scan yet — baseline is 0. Empty the chamber and send 'z' + Enter first.");
     return;
   }
 
-  // Accumulate readings during the 60-second test window
-  if (currentState == MEASURING && gasRes > 0) {
-    // Weight later readings slightly higher as chamber VOCs stabilize
-    float elapsedSec = (millis() - startTime) / 1000.0f;
-    float weight = 1.0f + (elapsedSec / 60.0f);
+  Serial.println("\n>>> SCAN STARTED! Keep book in chamber for 60 seconds...");
+  unsigned long startMs = millis();
 
-    mustyProbSum   += mustyProb * weight;
-    freshProbSum   += freshProb * weight;
-    ambientProbSum += ambientProb * weight;
-    gasResSum      += gasRes;
-    sampleCount++;
+  bool r15 = false, r30 = false, r60 = false;
+  float wSum = 0.0f, wTotal = 0.0f;
+
+  while (!r60) {
+    float g = 0.0f;
+    if (readGas(g)) {
+      float elapsedSec = (millis() - startMs) / 1000.0f;
+      // Weight later readings more heavily as chamber VOCs build up
+      float w = 1.0f + (elapsedSec / 30.0f);
+      wSum   += g * w;
+      wTotal += w;
+
+      Serial.printf("  [%2.0fs] Gas: %6.2f kOhms (ratio: %.2fx)\n",
+                    elapsedSec, g / 1000.0f, baseGas / g);
+    }
+
+    unsigned long elapsed = millis() - startMs;
+    if (!r15 && elapsed >= 15000 && wTotal > 0.0f) {
+      r15 = true;
+      printStage("15s Preview", 60, wSum / wTotal);
+    }
+    if (!r30 && elapsed >= 30000 && wTotal > 0.0f) {
+      r30 = true;
+      printStage("30s Stabilizing", 82, wSum / wTotal);
+    }
+    if (!r60 && elapsed >= 60000 && wTotal > 0.0f) {
+      r60 = true;
+      printStage("60s Final Reading", 96, wSum / wTotal);
+    }
+
+    delay(1000);
   }
-}
 
-void printStageReport(const char* stageLabel, int confidencePct) {
-  if (sampleCount == 0) {
-    Serial.printf("[%s] Warming up heater sweep, hold steady...\n", stageLabel);
-    return;
-  }
-
-  float avgGasRes = gasResSum / sampleCount;
-
-  // Calculate relative VOC drop vs room baseline (lower resistance = higher VOC concentration)
-  float vocRatio = (baselineGasRes > 0) ? (baselineGasRes / avgGasRes) : 1.0f;
-
-  // Map to a 1.0 - 10.0 Mustiness Score
-  // If AI-Studio probabilities are active, scale by musty probability; otherwise use VOC ratio fallback
-  float mustyFactor = (mustyProbSum > 0.01f)
-                        ? (mustyProbSum / (mustyProbSum + freshProbSum + ambientProbSum + 0.0001f))
-                        : 1.0f;
-
-  float rawScore = constrain((vocRatio - 1.0f) * 8.0f * mustyFactor + 1.0f, 1.0f, 10.0f);
-
-  Serial.println("--------------------------------------------------");
-  Serial.printf("STAGE: %s | Est. Accuracy/Confidence: %d%%\n", stageLabel, confidencePct);
-  Serial.printf("Mustiness Score : %.1f / 10.0\n", rawScore);
-  Serial.printf("Gas Resistance  : %.0f Ohms (Baseline: %.0f Ohms)\n", avgGasRes, baselineGasRes);
-  if (mustyProbSum > 0.01f) {
-    float totalW = mustyProbSum + freshProbSum + ambientProbSum;
-    Serial.printf("Smell Breakdown : Musty %.0f%% | New Ink %.0f%% | Room %.0f%%\n",
-                  (mustyProbSum / totalW) * 100.0f,
-                  (freshProbSum / totalW) * 100.0f,
-                  (ambientProbSum / totalW) * 100.0f);
-  }
-  Serial.println("--------------------------------------------------");
-}
-
-void startMeasurement() {
-  currentState = MEASURING;
-  startTime    = millis();
-  reported15   = false;
-  reported30   = false;
-  reported60   = false;
-
-  mustyProbSum   = 0.0f;
-  freshProbSum   = 0.0f;
-  ambientProbSum = 0.0f;
-  gasResSum      = 0.0f;
-  sampleCount    = 0;
-
-  digitalWrite(FAN_PIN, HIGH); // Circulate book air across sensor
-  Serial.println("\n>>> Button pressed! Sampling book headspace for 60 seconds...");
+  Serial.println("Scan complete. Remove book, air out chamber, then press button (or send 's') for next book.");
+  Serial.println("(Send 'z' + Enter in Serial Monitor to re-zero baseline in empty chamber.)\n");
 }
 
 void setup() {
   Serial.begin(115200);
-  delay(1000);
+  delay(1500);
 
   pinMode(BUTTON_PIN, INPUT_PULLUP);
-  pinMode(FAN_PIN, OUTPUT);
-  digitalWrite(FAN_PIN, LOW);
-
   Wire.begin(SDA_PIN, SCL_PIN);
 
-  if (!envSensor.begin(BME68X_I2C_ADDR_LOW, Wire)) {
-    // Try secondary I2C address (0x77) if 0x76 fails
-    if (!envSensor.begin(BME68X_I2C_ADDR_HIGH, Wire)) {
-      Serial.println("ERROR: BME688 not found. Check SDA/SCL wiring.");
-      while (1) delay(100);
+  while (true) {
+    Serial.println("Scanning I2C (GP8=SDA, GP9=SCL)...");
+    bool found77 = false, found76 = false;
+    for (byte addr = 1; addr < 127; addr++) {
+      Wire.beginTransmission(addr);
+      if (Wire.endTransmission() == 0) {
+        Serial.printf("  Found device at 0x%02X\n", addr);
+        if (addr == 0x77) found77 = true;
+        if (addr == 0x76) found76 = true;
+      }
     }
+
+    if (found77 && bme.begin(0x77)) {
+      Serial.println("BME688 OK at 0x77!");
+      break;
+    } else if (found76 && bme.begin(0x76)) {
+      Serial.println("BME688 OK at 0x76!");
+      break;
+    }
+
+    Serial.println("BME688 not found — retrying in 2s...");
+    delay(2000);
   }
 
-  // Load your trained BME AI-Studio configuration here once exported:
-  // envSensor.setConfig(bsec_config_selectivity);
+  bme.setTemperatureOversampling(BME680_OS_8X);
+  bme.setHumidityOversampling(BME680_OS_2X);
+  bme.setPressureOversampling(BME680_OS_4X);
+  bme.setIIRFilterSize(BME680_FILTER_SIZE_3);
 
-  // Subscribe to classification outputs + raw gas resistance
-  bsecSensor sensorList[] = {
-    BSEC_OUTPUT_GAS_ESTIMATE_1,
-    BSEC_OUTPUT_GAS_ESTIMATE_2,
-    BSEC_OUTPUT_GAS_ESTIMATE_3,
-    BSEC_OUTPUT_RAW_GAS,
-    BSEC_OUTPUT_IAQ
-  };
-
-  envSensor.updateSubscription(sensorList, 5, BSEC_SAMPLE_RATE_SCAN);
-  envSensor.attachCallback(newDataCallback);
-
-  Serial.println("BME688 Book Grader Ready. Keep chamber empty for 5s to lock room baseline, then press button.");
+  calibrateBaseline();
+  Serial.println("\nREADY: Place book in chamber and press button (or type 's' + Enter to scan).");
 }
 
 void loop() {
-  // Continuously run BSEC2 state machine (handles heater temperature steps)
-  if (!envSensor.run()) {
-    Serial.println("BSEC2 warning/error code: " + String(envSensor.status));
-  }
-
-  // Trigger measurement on button press (active LOW)
-  if (currentState == IDLE && digitalRead(BUTTON_PIN) == LOW) {
-    delay(50); // Simple debounce
+  if (digitalRead(BUTTON_PIN) == LOW) {
+    delay(50);
     if (digitalRead(BUTTON_PIN) == LOW) {
-      startMeasurement();
+      runBookScan();
     }
   }
 
-  if (currentState == MEASURING) {
-    unsigned long elapsed = millis() - startTime;
-
-    if (!reported15 && elapsed >= T_15S) {
-      reported15 = true;
-      printStageReport("15s (Initial Sweep)", 60);
-    }
-
-    if (!reported30 && elapsed >= T_30S) {
-      reported30 = true;
-      printStageReport("30s (Multi-Sweep Avg)", 82);
-    }
-
-    if (!reported60 && elapsed >= T_60S) {
-      reported60 = true;
-      printStageReport("60s (Full Saturation Final)", 96);
-      digitalWrite(FAN_PIN, LOW);
-      currentState = IDLE;
-      Serial.println("Measurement complete. Remove book to return to baseline.\n");
+  if (Serial.available()) {
+    char c = Serial.read();
+    if (c == 's' || c == 'S') {
+      runBookScan();
+    } else if (c == 'z' || c == 'Z') {
+      calibrateBaseline();
     }
   }
 }
