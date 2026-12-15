@@ -6,9 +6,7 @@
 #include <Fonts/FreeSansBold9pt7b.h>
 #include <Fonts/FreeSans9pt7b.h>
 
-// =========================================================================
 // 1. PINOUT & HARDWARE ADDRESSES (ESP32-S3-Zero Stripboard Build)
-// =========================================================================
 const int SDA_PIN    = 8;
 const int SCL_PIN    = 9;
 const int BUTTON_PIN = 11; // Optional manual trigger / reset (wired to GND)
@@ -25,9 +23,7 @@ const int SCREEN_WIDTH  = 128;
 const int SCREEN_HEIGHT = 64;
 const uint8_t OLED_ADDR = 0x3C;
 
-// =========================================================================
 // 2. CALIBRATION & 50/50 WEIGHTING CONSTANTS
-// =========================================================================
 const float WEIGHT_TCS = 0.50f;
 const float WEIGHT_BME = 0.50f;
 
@@ -48,9 +44,7 @@ const float STABLE_PCT        = 0.15f; // Reading steady within 15%
 const unsigned long SETTLE_MS = 1000;  // Book held steady 1.0s to start
 const unsigned long CLEAR_MS  = 800;   // Empty box seen 0.8s to clear
 
-// =========================================================================
 // 3. AGE BANDS & LAST-RESORT DEMO FALLBACK
-// =========================================================================
 struct AgeBand {
   const char* label;
   const char* decade;
@@ -58,15 +52,15 @@ struct AgeBand {
 };
 
 const AgeBand AGE_BANDS[6] = {
-  { "BRAND NEW", "Est. 2020s",  8.0f }, //  0 - 15
-  { "MODERN",    "Est. 2010s", 24.0f }, // 16 - 33
-  { "DATED",     "Est. 1990s", 42.0f }, // 34 - 50
-  { "RETRO",     "Est. 1980s", 59.0f }, // 51 - 67
-  { "ANTIQUE",   "Est. 1960s", 76.0f }, // 68 - 84
-  { "ANCIENT",   "Pre-1950s",  92.0f }  // 85 - 100
+  { "BRAND NEW", "Est. 2020s",  8.0f }, 
+  { "MODERN",    "Est. 2010s", 24.0f }, 
+  { "DATED",     "Est. 1990s", 42.0f }, 
+  { "RETRO",     "Est. 1980s", 59.0f }, 
+  { "VINTAGE",   "Est. 1970s", 59.0f }, 
+  { "ANTIQUE",   "Est. 1960s", 76.0f },
+  { "ANCIENT",   "Pre-1950s",  92.0f }  
 };
 
-// Last-resort deterministic sequence (used ONLY if both TCS and BME fail)
 const AgeBand DEMO_FALLBACK[4] = {
   { "BRAND NEW", "Est. 2020s", 10.0f },
   { "RETRO",     "Est. 1990s", 58.0f },
@@ -84,9 +78,7 @@ const char* RANDOM_WORDS[] = {
 };
 const int NUM_RANDOM_WORDS = sizeof(RANDOM_WORDS) / sizeof(RANDOM_WORDS[0]);
 
-// =========================================================================
 // 4. HARDWARE OBJECTS & RUNTIME STATE
-// =========================================================================
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1, 50000UL, 50000UL);
 Adafruit_BME680  bme(&Wire);
 
@@ -143,9 +135,7 @@ struct GradeResult {
   bool  usedBme;
 };
 
-// =========================================================================
 // 5. LOW-LEVEL HARDWARE HELPERS
-// =========================================================================
 void setLed(uint8_t r, uint8_t g, uint8_t b) {
   rgbLedWrite(LED_PIN, r, g, b);
 }
@@ -255,9 +245,7 @@ RGBC readTCSRGBC() {
   return out;
 }
 
-// =========================================================================
 // 6. OLED RENDERING (Gracefully skipped if OLED is disconnected)
-// =========================================================================
 void drawTopBar(const char* leftLabel, const char* rightLabel) {
   display.setFont(NULL);
   display.setTextSize(1);
@@ -354,9 +342,7 @@ void drawResultScreen(const GradeResult &res, int secondsTag) {
   display.display();
 }
 
-// =========================================================================
 // 7. 50/50 SENSOR FUSION & TIERED FALLBACK GRADING
-// =========================================================================
 const AgeBand& scoreToAgeBand(float score100) {
   if (score100 <= 15.0f) return AGE_BANDS[0]; // BRAND NEW
   if (score100 <= 33.0f) return AGE_BANDS[1]; // MODERN
@@ -438,9 +424,7 @@ void printGradeToSerial(const GradeResult &res, int stageSec) {
   Serial.println("==================================================");
 }
 
-// =========================================================================
 // 8. CALIBRATION & SCAN CONTROL
-// =========================================================================
 void calibrateEmptyBox() {
   Serial.println("\nZeroing empty chamber baselines (TCS3200 + BME688)...");
   setLed(0, 0, 30);
@@ -557,9 +541,7 @@ void finishResultAndResetToIdle() {
   Serial.println("Returned to IDLE. Ready for next book.\n");
 }
 
-// =========================================================================
 // 9. SETUP & MAIN LOOP
-// =========================================================================
 void setup() {
   Serial.begin(115200);
   delay(800);
