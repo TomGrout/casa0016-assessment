@@ -8,8 +8,9 @@ A JMDO 96c LCD screen shows progress and a classification by decade, such as “
 ---
 
 ## video demo  
-https://drive.google.com/file/d/1KfzAMAZOzeX999W1UhIOm4rrSw-QuAMG/view?usp=sharing
+[![Demo Video](https://www.youtube.com/watch?v=ICjffOOV-yk)](https://www.youtube.com/watch?v=ICjffOOV-yk)
 
+https://youtu.be/ICjffOOV-yk
 ---
 
 ## install libs:  
