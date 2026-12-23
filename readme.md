@@ -32,10 +32,35 @@ arduino-cli monitor -p COM3 -c baudrate=115200
 ---
   
 ## bill of materials    
-- DFRobot Breakout (TCS3200 / SEN0101)  
-- acrylic pieces in /hardware/laser cutting/ , assembled airtight with glue  
-- (optional) sensor housing in /hardware  
+- 400x600mm clear acrylic  
+- 300x300mm black acrylic  
+- 55g PLA (any colour)  
 - Bosch BME688  
-- Waveshare ESP32 Zero  
-- jmdo 96c screen
-- jumper wires
+- Waveshare ESP32 Zero   
+- DFRobot Breakout (TCS3200 / SEN0101)  
+- jmdo 96c lcd screen  
+- jumper wires  
+- usb-c to usb-a or usb-c lead  
+- acrylic superglue or gorilla glue  
+
+## equipment needed  
+- 3D printer, min. bed size 50x60mm  
+- laser cutter, min. bed size 400x600mm  
+
+## assembly instructions  
+
+### step 1: Laser Cutting  
+prepare your laser cutter with CLEAR acrylic and set to cut the file:  
+hardware/outer enclosure (laser cut acrylic pieces)/sheet1_CLEAR_600x400_ALL-PARTS.svg
+
+prepare your laser cutter with BLACK acrylic and set to cut the file:  
+hardware/outer enclosure (laser cut acrylic pieces)/sheet2_BLACK_600x400_base.svg
+
+glue clear pieces onto black base as shown in the images in documentation/week 3(30-11-2026), enclosure-dimensions + sketch.
+
+
+### step 2: 3D Printing  
+print the files in hardware/inner supports & hardware/inner enclosure (sensor housing strip), using PLA (preferably black to aid colour sensor readings)  
+
+glue lid supports, pull tab and inner sensor housing as seen in images/entire-enclosure.jpg and images/inner-sensor-housing.jpg  
+
