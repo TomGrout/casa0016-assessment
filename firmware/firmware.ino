@@ -44,30 +44,28 @@ const float STABLE_PCT        = 0.15f; // Reading steady within 15%
 const unsigned long SETTLE_MS = 1000;  // Book held steady 1.0s to start
 const unsigned long CLEAR_MS  = 800;   // Empty box seen 0.8s to clear
 
-// 3. AGE BANDS & LAST-RESORT DEMO FALLBACK
+// 3. AGE BANDS
 struct AgeBand {
   const char* label;
   const char* decade;
-  float fallbackScore; // 0..100 score used only if BOTH sensors fail
+  float fallbackScore;
 };
 
-const AgeBand AGE_BANDS[6] = {
+const AgeBand AGE_BANDS[8] = {
   { "BRAND NEW", "Est. 2020s",  8.0f }, 
   { "MODERN",    "Est. 2010s", 24.0f }, 
+  { "Y2K",       "Est. 2000s", 33.0f }, 
   { "DATED",     "Est. 1990s", 42.0f }, 
-  { "RETRO",     "Est. 1980s", 59.0f }, 
-  { "VINTAGE",   "Est. 1970s", 59.0f }, 
+  { "RETRO",     "Est. 1980s", 51.0f }, 
+  { "VINTAGE",   "Est. 1970s", 60.0f }, 
   { "ANTIQUE",   "Est. 1960s", 76.0f },
   { "ANCIENT",   "Pre-1950s",  92.0f }  
 };
 
-const AgeBand DEMO_FALLBACK[4] = {
-  { "BRAND NEW", "Est. 2020s", 10.0f },
-  { "RETRO",     "Est. 1990s", 58.0f },
-  { "ANTIQUE",   "Est. 1970s", 78.0f },
-  { "QUITE NEW", "Est. 2010s", 22.0f }
+const AgeBand FALLBACK[1] = {
+  { "UNABLE TO DETERMINE", "Est. Unknown", 0.0f }
 };
-const int DEMO_LAST_IDX = 3;
+const int DEMO_LAST_IDX = 0;
 
 const char* RANDOM_WORDS[] = {
   "Estimating...",
@@ -342,14 +340,14 @@ void drawResultScreen(const GradeResult &res, int secondsTag) {
   display.display();
 }
 
-// 7. 50/50 SENSOR FUSION & TIERED FALLBACK GRADING
+// 7. 50/50 SENSOR FUSION & TIERED GRADING
 const AgeBand& scoreToAgeBand(float score100) {
   if (score100 <= 15.0f) return AGE_BANDS[0]; // BRAND NEW
   if (score100 <= 33.0f) return AGE_BANDS[1]; // MODERN
   if (score100 <= 50.0f) return AGE_BANDS[2]; // DATED
   if (score100 <= 67.0f) return AGE_BANDS[3]; // RETRO
   if (score100 <= 84.0f) return AGE_BANDS[4]; // ANTIQUE
-  return AGE_BANDS[5];                        // ANCIENT
+  return AGE_BANDS[7];                        // ANCIENT
 }
 
 GradeResult computeGrade() {
@@ -402,7 +400,7 @@ GradeResult computeGrade() {
   }
   // Tier 3: Last-resort demo fallback (both sensors failed or missing)
   else {
-    const AgeBand &fb = DEMO_FALLBACK[demoFallbackIdx];
+    const AgeBand &fb = FALLBACK[demoFallbackIdx];
     res.score100 = fb.fallbackScore;
     res.modeTag  = "EST*";
     res.label    = fb.label;
@@ -610,7 +608,7 @@ void loop() {
     } else if (cmd == 'r' || cmd == 'R') {
       demoFallbackIdx = 0;
       finishResultAndResetToIdle();
-      Serial.println("Demo fallback index reset to Book #1.");
+      Serial.println("Fallback");
     }
   }
 

@@ -3,7 +3,7 @@ The device is a clear acrylic enclosure, that measures a book’s age by sensing
 
 By using both sensors the device can relatively accurately distinguish a fresh smelling (fairly pungent) white book being newer than a pungent, musty old yellow one.
 
-A JMDO 96c LCD screen shows progress and a classification by decade, such as “BRAND NEW” (2020S), “VINTAGE” (1970s), “ANCIENT” (50s or older), and more.  
+A JMDO 96c LCD screen shows progress and a classification by decade, such as “BRAND NEW” (2020s), “VINTAGE” (1970s), “ANCIENT” (50s or older), and more.  
 
 ---
 
